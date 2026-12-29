@@ -254,7 +254,7 @@ const draws = {
   final() {
     text("tag", "Clasament final");
     const r = ranked(), win = r.filter(p => p.rank === 1);
-    text("winner", win.length > 1 ? "Egalitate: " + win.map(p => p.n).join(" și ") + "!" : win[0].id === me.id ? "Ai câștigat!" : "Câștigă " + win[0].n + "!");
+    text("winner", win.length > 1 ? "Egalitate: " + win.slice(0, -1).map(p => p.n).join(", ") + " și " + win.at(-1).n + "!" : win[0].id === me.id ? "Ai câștigat!" : "Câștigă " + win[0].n + "!");
     draw($("podium"), r.slice(0, 3), () => [r[1], r[0], r[2]].filter(Boolean).map(p => {
       const block = make("div", "block", String(p.s), make("small", "", p.s === 1 ? "punct" : p.s % 100 > 0 && p.s % 100 < 20 || !p.s ? "puncte" : "de puncte"));
       return make("div", "p" + (r.indexOf(p) + 1), avatar(p.l, p.rank === 1 ? "av talking" : "av"), p.n, block);
@@ -359,7 +359,7 @@ function beat() {
 function status(t) {
   const quiet = t - heard, box = $("net");
   let s = "", take = false;
-  if (!net.up && upSince && t - upSince > 3500) s = navigator.onLine === false ? "Nu ai internet. Revin singur când se întoarce." : "Se reconectează…";
+  if (!net.up && upSince && t - upSince > 3500) s = navigator.onLine === false ? "Nu ai internet. Revin singur când se întoarce." : t - upSince > 14000 ? "Netul ăsta nu lasă jocul să se conecteze. Încearcă pe date mobile sau pe alt wifi." : "Se reconectează…";
   else if (!host && S && quiet > 7000) { take = quiet > 14000; s = (player(S.host)?.n || "Gazda") + (take ? " nu mai răspunde." : " s-a pierdut pe drum. Așteptăm puțin…"); }
   box.hidden = !s;
   if (s && box.firstChild.textContent !== s) box.firstChild.textContent = s;
