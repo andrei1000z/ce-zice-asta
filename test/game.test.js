@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Host, judge, deal, clash, newer, norm, fresh } from "../js/game.js";
-import { WORDS, BASE } from "../js/words.js";
+import { Host, judge, deal, clash, newer, norm, fresh, phrases } from "../js/game.js";
+import { WORDS, CORE } from "../js/words.js";
 
 function room(names, opt = {}) {
   let t = 1e6, seed = 7;
@@ -19,7 +19,7 @@ function room(names, opt = {}) {
 }
 
 test("acceptă diacritice lipsă, articole și plural", () => {
-  const w = s => Object.values(WORDS).flat().find(a => a[0] === s);
+  const w = s => Object.values(WORDS).flat().find(w => w.a[0] === s)?.a;
   for (const [word, g] of [["pisică", "PISICA"], ["pisică", "o pisica"], ["pisică", "pisici"], ["pisică", "motan"], ["câine", "cainele"], ["câine", "câini"], ["avion", "avionul"],
     ["leu", "leul"], ["oglindă", "o oglinda"], ["oglindă", "oglinda "], ["țânțar", null], ["cafea", "cafeaua"], ["microbuz", "maxi taxi"], ["pantof", "pantofi"], ["floare", "floarea"], ["ou", "oua"], ["aniversare", "zi de nastere"]])
     if (g) assert.equal(judge(g, w(word)), "ok", word + " / " + g);
@@ -33,14 +33,20 @@ test("nu acceptă alt cuvânt, dar spune când e aproape", () => {
   assert.equal(judge("   ", ["cal"]), "no");
   assert.equal(judge("!!!", ["cal"]), "no");
 });
-test("orice cuvânt se acceptă pe el însuși și primește 30 de cuvinte permise, fără să-l dea de gol", () => {
+test("orice cuvânt are destule indicii potrivite, fără să-l dea de gol", () => {
+  const core = CORE.flat(), names = [];
   for (const w of Object.values(WORDS).flat()) {
-    for (const a of w) assert.equal(judge(a, w), "ok", a);
-    const hand = deal(w, Math.random);
-    assert.equal(hand.flat().length, 30, w[0]);
-    for (const x of hand.slice(1).flat()) assert.ok(!w.some(a => clash(x, a)), x + " / " + w[0]);
-    for (const x of BASE) assert.ok(!w.some(a => norm(a) === norm(x)));
+    names.push(w.a[0]);
+    for (const a of w.a) assert.equal(judge(a, w.a), "ok", a);
+    const [own, ...base] = deal(w, Math.random), clues = own.filter(x => w.c.includes(x));
+    assert.ok(own.length >= 8 && own.length <= 10, w.a[0]); assert.equal(new Set([...own, ...core]).size, own.length + core.length, w.a[0] + ": repetate");
+    assert.ok(clues.length >= 6, w.a[0] + ": doar " + clues.length + " indicii");
+    assert.ok(base.flat().length >= core.length - 1, w.a[0]);
+    for (const x of own) assert.ok(!w.a.some(a => clash(x, a)), x + " / " + w.a[0]);
+    for (const x of base.flat()) assert.ok(!w.a.some(a => norm(a) === norm(x)));
+    for (const x of w.c) assert.match(x, /^[a-zA-ZăâîșțĂÂÎȘȚ]+$/, w.a[0] + ": " + x);
   }
+  assert.equal(new Set(names).size, names.length);
 });
 test("meci întreg: toți vorbesc o dată pe rundă, punctele se adună corect", () => {
   const r = room(["a", "b", "c", "d"], { rounds: 2, time: 60 }), told = [];
@@ -81,12 +87,13 @@ test("un răspuns retrimis nu se punctează de două ori", () => {
   r.h.msg(m); const s = r.h.p(g).s; r.h.msg(m); r.h.msg(m);
   assert.equal(r.h.p(g).s, s); assert.equal(r.last(g, "r").res, "ok");
 });
-test("indicii: la jumătate numărul de litere, spre final prima literă", () => {
+test("literele: numărul de la început, apoi apar pe rând, niciodată mai mult de jumătate", () => {
   const r = room(["a", "b"], { time: 60 }); r.h.start(); r.h.msg({ t: "pick", id: r.S.who, turn: r.S.turn, i: 0 });
   const w = r.last(r.S.who, "word").w;
-  r.run(20000); assert.equal(r.S.hint, "");
-  r.run(12000); assert.equal(r.S.hint.replace(/[\s-]/g, ""), "_".repeat(w.replace(/[\s-]/g, "").length));
-  r.run(15000); assert.equal(r.S.hint[0], w[0]); assert.ok(!r.S.hint.slice(1).match(/[a-zăâîșț]/i));
+  const shown = () => [...r.S.hint].filter((c, i) => { assert.ok(c === "_" || c === w[i]); return c !== "_" && !/[\s-]/.test(c); }).length;
+  assert.equal(r.S.hint.length, w.length); assert.equal(shown(), 0);
+  r.run(26000); assert.equal(shown(), 1); assert.equal(r.S.hint[0], w[0]);
+  r.run(14000); assert.ok(shown() >= 1); r.run(13000); assert.ok(shown() <= Math.min(3, w.length / 2));
 });
 test("cine pleacă e sărit, cine revine își păstrează punctele", () => {
   const r = room(["a", "b", "c"]); r.h.start(); r.h.msg({ t: "pick", id: r.S.who, turn: r.S.turn, i: 0 });
@@ -129,6 +136,23 @@ test("după ce gazda iese, noua gazdă nu o mai așteaptă", () => {
   const h = Host.takeover(r.S, { id: "b", now: r.at, publish() {}, send() {} }); h.tick();
   assert.equal(h.p("a").on, 0); assert.equal(h.p("c").on, 1);
 });
+test("cuvintele apăsate ajung la toți, dar numai cele primite", () => {
+  const r = room(["a", "b", "c"]); r.h.start(); r.h.msg({ t: "pick", id: r.S.who, turn: r.S.turn, i: 0 });
+  const { S } = r, id = S.who, turn = S.turn, [w1, w2, w3] = r.last(id, "word").hand[0], before = r.last(id, "word").hand[0].length, secret = r.last(id, "word").w;
+  const say = (x, n, from = id) => r.h.msg({ t: "say", id: from, turn, n, x });
+  say([w1, w2], 1); assert.deepEqual(S.talk, [w1, w2]);
+  say([w1, secret, "hacker", w2, ".", w3, null, {}], 2); assert.deepEqual(S.talk, [w1, w2, ".", w3]);
+  say([w1], 1); assert.equal(S.talk.length, 4, "un mesaj vechi întârziat nu șterge nimic");
+  say([], 9, r.others()[0]); assert.equal(S.talk.length, 4, "doar cine vorbește poate scrie aici");
+  say("abc", 3); assert.equal(S.talk.length, 4);
+  r.h.msg({ t: "more", id, turn }); r.h.msg({ t: "more", id, turn }); const own = r.last(id, "word").hand[0]; assert.equal(own.length, before + 8, "o singură dată pe tură"); assert.equal(new Set(own).size, own.length);
+  say([w1, w2, ".", w3, own.at(-1)], 4); assert.equal(S.talk.length, 5);
+  assert.ok(r.others().every(g => !r.last(g, "word")), "ceilalți nu primesc nici secretul, nici indiciile"); assert.ok(!JSON.stringify(S).includes("hand"));
+  say(Array(500).fill("om"), 5); assert.ok(S.talk.length <= 70);
+  say([w1, w2, "."], 6); for (const g of r.others()) r.guess(g, secret);
+  assert.equal(S.best.told.x, w1 + " " + w2); r.h.next(); assert.deepEqual(S.talk, []); assert.equal(S.tn, 0);
+  assert.deepEqual(phrases(["om", "nu", ".", "da"]), [["om", "nu"], ["da"]]);
+});
 test("telefonul gazdei adormit pune jocul pe pauză", () => {
   const r = room(["a", "b"], { time: 60 }); r.h.start(); r.h.msg({ t: "pick", id: r.S.who, turn: r.S.turn, i: 0 });
   r.run(10000); const left = r.S.end - r.at(); r.h.now = () => r.at() + 60000; r.h.tick();
@@ -139,4 +163,12 @@ test("mesaje stricate nu dărâmă jocul", () => {
   for (const m of [null, 5, "x", {}, { t: "hi" }, { t: "hi", id: "z", n: {}, l: "abc" }, { t: "g", id: "b" }, { t: "pick", id: "b", i: 99 }, { t: "hi", id: "q", n: "x".repeat(500), l: [1e9, -5, "a", null] }]) r.h.msg(m);
   r.h.start(); r.h.msg({ t: "pick", id: r.S.who, turn: r.S.turn, i: 99 }); assert.equal(r.S.ph, "play");
   assert.ok(r.S.pl.every(p => p.n.length <= 14)); assert.equal(fresh("a").ph, "lobby");
+});
+test("cel care explică poate marca un răspuns ca apropiat", () => {
+  const r = room(["a", "b", "c"]); r.h.start(); r.h.msg({ t: "pick", id: r.S.who, turn: r.S.turn, i: 0 });
+  const g = r.others()[0]; r.guess(g, "habar"); const n = r.S.feed[0].n;
+  r.h.msg({ t: "hot", id: g, turn: r.S.turn, n }); assert.ok(!r.S.feed[0].h, "doar cine explică");
+  r.h.msg({ t: "hot", id: r.S.who, turn: r.S.turn, n }); assert.equal(r.S.feed[0].h, 1);
+  r.h.msg({ t: "hot", id: r.S.who, turn: r.S.turn, n }); assert.equal(r.S.feed[0].h, 0);
+  r.h.msg({ t: "hot", id: r.S.who, turn: r.S.turn, n: 999 });
 });

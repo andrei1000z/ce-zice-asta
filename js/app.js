@@ -1,8 +1,8 @@
 // Ecranele jocului. Fiecare telefon desenează starea S primită de la gazdă.
-import { Host, newer, norm } from "./game.js";
+import { Host, STOP, newer, norm, phrases } from "./game.js";
 import { Net } from "./net.js";
 import { face, randomLook } from "./faces.js";
-import { BASE, DECK, WORDS } from "./words.js";
+import { CORE, DECK } from "./words.js";
 
 const $ = id => document.getElementById(id);
 const store = area => ({
@@ -113,7 +113,7 @@ function onPrivate(m) {
   if (m.t === "r") return onReply(m);
   if (m.t === "near") { if (S && m.turn === S.turn && view === "tell") feedAdd(m.id, "e la o literă-două distanță!", "near"); return; }
   if (m.t === "opts") P = { turn: m.turn, opts: m.o };
-  if (m.t === "word") P = { turn: m.turn, word: m.w };
+  if (m.t === "word") P = { turn: m.turn, word: m.w, hand: m.hand };
   if (S) render();
 }
 function takeover() {
@@ -183,7 +183,7 @@ function render() {
   const mine = player(me.id);
   if (!mine) return;
   const v = S.ph !== "play" ? S.ph : S.who === me.id ? "tell" : S.got.some(g => g.id === me.id) ? "got" : "guess";
-  if (guessTurn !== S.turn) { guessTurn = S.turn; $("guessin").value = ""; answer(""); waiting.clear(); $("guess").querySelector("details").open = false; }
+  if (guessTurn !== S.turn) { guessTurn = S.turn; $("guessin").value = ""; answer(""); waiting.clear(); }
   show(v);
   draws[v](mine);
   paint();
@@ -220,19 +220,28 @@ const draws = {
   tell() {
     text("tag", "✓ " + S.got.length + "/" + others());
     text("tellword", P.turn === S.turn && P.word || "…");
-    hand("hand");
-    $("mix").hidden = !S.mix;
+    if (said.turn !== S.turn || S.tn >= said.n) said = { turn: S.turn, n: S.tn, x: [...S.talk], at: 0 };
+    const words = P.turn === S.turn && P.hand || [];
+    draw($("hand"), [words, S.mix, S.turn], () => {
+      const chip = (cls, label, fn, id) => { const b = make("button", cls, label); if (id) b.id = id; b.onclick = () => { fn(); b.classList.remove("tap"); void b.offsetWidth; b.classList.add("tap"); }; return b; };
+      const rows = words.map((g, i) => g.map(w => chip("k" + i, w, () => speak([...said.x, w]))));
+      if (!rows.length) return [];
+      if (S.mix) rows[0].push(chip("cmd", "+ cuvinte", () => toHost({ t: "more", id: me.id, turn: S.turn }), "more"));
+      rows[1].push(chip("cmd", "punct", () => speak([...said.x, STOP]), "dot"));
+      return rows.flat();
+    });
+    myTalk();
     feed("tell");
   },
   guess() {
     const t = player(S.who);
     text("tag", "✓ " + S.got.length + "/" + others());
     draw($("who"), t?.l, () => avatar(t?.l));
-    text("whoname", (t?.n || "Cineva") + " vorbește");
+    text("whoname", (t?.n || "Cineva") + " zice:");
+    if (talkBox($("histalk"), S.talk, "Își caută cuvintele…")) chatter();
     draw($("hint"), [S.hint, S.turn], () => S.hint
       ? [...S.hint].map(c => make("i", /[\s-]/.test(c) ? "gap" : c === "_" ? "" : "on", c === "_" || c === " " ? "" : c))
-      : document.createTextNode("Ascultă și scrie repede ce crezi."));
-    hand("hand2");
+      : document.createTextNode("Scrie repede ce crezi că e."));
     feed("guess");
   },
   got() {
@@ -241,6 +250,7 @@ const draws = {
     text("gotword", P.turn === S.turn && P.word || "…");
     text("gotpts", "+" + many(g.p, "punct", "puncte"));
     text("gotnote", (i === 0 ? "Primul răspuns bun! " : "Ești pe locul " + (i + 1) + " la tura asta. ") + "Șșt, nu striga, ceilalți încă se chinuie.");
+    talkBox($("gottalk"), S.talk, "Își caută cuvintele…");
     feed("got");
   },
   reveal() {
@@ -248,6 +258,8 @@ const draws = {
     const n = S.got.length, teller = S.who === me.id ? "Ai" : nameOf(S.who) + " a";
     text("revwhy", S.why === "toti" ? "Au ghicit toți!" : S.why === "renunt" ? teller + " renunțat." : n ? "Gata timpul! " + (n === 1 ? "A ghicit o singură persoană." : "Au ghicit " + n + ".") : "Gata timpul! N-a ghicit nimeni.");
     text("revword", S.word);
+    const t = phrases(S.talk).filter(p => p.length).map(p => p.join(" "));
+    text("revtalk", t.length ? (S.who === me.id ? "Tu ai zis" : nameOf(S.who) + " a zis") + ": „" + t.join(". ") + "”" : "");
     table($("table"), ranked());
     $("next").hidden = !isHost();
   },
@@ -263,7 +275,7 @@ const draws = {
     const { fast, told } = S.best;
     draw($("awards"), [S.best, S.pl.map(p => p.n)], () => [
       fast && player(fast.id) && make("p", "", make("b", "", "Cel mai rapid răspuns"), `${player(fast.id).n}: „${fast.w}”, în ${many(Math.max(1, Math.round(fast.ms / 1000)), "secundă", "secunde")}`),
-      told && player(told.id) && make("p", "", make("b", "", "Cea mai bună explicație"), `${player(told.id).n}: „${told.w}”, ${told.k === told.n ? "ghicit de toți" : "ghicit de " + told.k + " din " + told.n}`)]);
+      told && player(told.id) && make("p", "", make("b", "", "Cea mai bună explicație"), `${player(told.id).n}: „${told.w}”, ${told.k === told.n ? "ghicit de toți" : "ghicit de " + told.k + " din " + told.n}${told.x ? ". A zis: „" + told.x + "”" : ""}`)]);
     $("again").hidden = !isHost();
     text("finalnote", isHost() ? "" : `${player(S.host)?.n || "Gazda"} poate porni încă un meci.`);
   }
@@ -277,7 +289,41 @@ const ranked = () => {
 };
 const table = (e, r, plainRows) => draw(e, [r.map(p => [p.id, p.n, p.s, p.on, p.rank, p.l]), S.gain], () => r.map(p => make("li", [p.id === me.id && "me", !p.on && "off"].filter(Boolean).join(" "),
   make("span", "", p.rank + "."), avatar(p.l), make("span", "n", p.n), make("span", "g", !plainRows && S.gain[p.id] ? "+" + S.gain[p.id] : ""), make("span", "s", String(p.s)))));
-const hand = id => draw($(id), S.hand, () => S.hand.map(g => make("p", "", ...g.map(w => make("span", "", w)))));
+
+// ---------- vorbitul pe telefon: cuvintele apăsate apar la toți ----------
+let said = { turn: 0, n: 0, x: [], at: 0 };
+function speak(x) {
+  if (!S || S.ph !== "play" || S.who !== me.id || said.turn !== S.turn) return;
+  // după 12 cuvinte începe singur altă propoziție, ca să rămână ușor de citit
+  if (x.length > said.x.length && x.at(-1) !== STOP && phrases(x).at(-1).length > 12) x.splice(-1, 0, STOP);
+  said.x = x.slice(-70); said.n++;
+  myTalk();
+  sendTalk();
+}
+function sendTalk() { said.at = Date.now(); toHost({ t: "say", id: me.id, turn: said.turn, n: said.n, x: said.x }); }
+function myTalk() {
+  talkBox($("mytalk"), said.x, "Apasă pe cuvinte. Apar la toți.");
+  $("undo").disabled = !said.x.length;
+  if ($("dot")) $("dot").disabled = !phrases(said.x).at(-1).length;
+}
+// Întoarce true când a apărut un cuvânt nou
+function talkBox(e, talk, empty) {
+  const key = talk.join(" ");
+  if (e._k === key && e.firstChild) return false;
+  const grew = talk.length > (e._n || 0) && talk.at(-1) !== STOP;
+  e._k = key; e._n = talk.length;
+  const all = phrases(talk), done = all.slice(0, -1).filter(p => p.length);
+  let now = all.at(-1);
+  if (!now.length && done.length) now = done.pop();
+  if (!now.length) { e.replaceChildren(make("p", "wait", empty)); return false; }
+  const size = now.join(" ").length;
+  const line = make("p", "now" + (size > 44 ? " s" : size > 20 ? " m" : ""), ...now.map((w, i) => make("span", grew && i === now.length - 1 ? "new" : "", w)));
+  e.replaceChildren(...done.slice(done.slice(-2).join(" ").length > 34 ? -1 : -2).map(p => make("p", "old", p.join(" ") + ".")), line);
+  e.classList.toggle("full", e.scrollHeight > e.clientHeight + 1); // nu încape: se văd ultimele rânduri
+  return grew;
+}
+let hush;
+function chatter() { $("who").classList.add("talking"); clearTimeout(hush); hush = setTimeout(() => $("who").classList.remove("talking"), 750); }
 
 // Lista de încercări e una singură și se mută pe ecranul activ
 const feedEl = make("ol", "feed");
@@ -285,15 +331,18 @@ let fed = 0, feedTurn = 0;
 function feed(v) {
   const slot = $(v).querySelector(".feedslot");
   if (feedEl.parentNode !== slot) slot.append(feedEl);
-  if (feedTurn !== S.turn) { feedTurn = S.turn; feedEl.replaceChildren(make("li", "none", "Încă n-a scris nimeni.")); }
+  if (feedTurn !== S.turn) { feedTurn = S.turn; feedEl.replaceChildren(make("li", "none", v === "tell" ? "Apasă pe un răspuns dacă e aproape." : "Încă n-a scris nimeni.")); }
   for (const f of S.feed) if (f.n > fed) {
     fed = f.n;
-    if (f.p) feedAdd(f.i, (f.i === me.id ? "ai" : "a") + " ghicit! +" + f.p, "hit"); else feedAdd(f.i, f.x, "");
+    if (f.p) feedAdd(f.i, (f.i === me.id ? "ai" : "a") + " ghicit! +" + f.p, "hit"); else feedAdd(f.i, f.x, "", f.n);
   }
+  for (const f of S.feed) if (f.x) feedEl.querySelector(`[data-n="${+f.n}"]`)?.classList.toggle("hot", !!f.h);
 }
-function feedAdd(id, s, cls) {
+function feedAdd(id, s, cls, n) {
   feedEl.querySelector(".none")?.remove();
-  feedEl.prepend(make("li", cls, avatar(player(id)?.l), make("b", "", nameOf(id)), make("span", "", s)));
+  const li = make("li", cls, avatar(player(id)?.l), make("b", "", nameOf(id)), make("span", "", s));
+  if (n) { li.dataset.n = n; li.onclick = () => { if (view === "tell") toHost({ t: "hot", id: me.id, turn: S.turn, n }); }; }
+  feedEl.prepend(li);
   while (feedEl.children.length > 12) feedEl.lastChild.remove();
 }
 
@@ -353,6 +402,7 @@ function beat() {
     w.at = t;
     if (w.tries++ > 8) { waiting.delete(k); answer("Nu s-a trimis. Mai încearcă o dată."); } else toHost(w.m);
   }
+  if (S?.ph === "play" && said.turn === S.turn && S.who === me.id && S.tn < said.n && t - said.at > 900) sendTalk();
   paint();
   status(t);
 }
@@ -461,7 +511,7 @@ $("opts").onsubmit = e => e.preventDefault();
 $("start").onclick = () => host?.start();
 $("next").onclick = () => host?.next();
 $("again").onclick = () => host?.again();
-$("mix").onclick = () => toHost({ t: "mix", id: me.id, turn: S.turn });
+$("undo").onclick = () => speak(said.x.slice(0, -1));
 $("stop").onclick = () => toHost({ t: "stop", id: me.id, turn: S.turn });
 $("share").onclick = async () => {
   const url = location.origin + location.pathname + "#" + room;
@@ -481,7 +531,7 @@ $("net").querySelector("button").onclick = takeover;
 
 // Scena de pe prima pagină: unul vorbește aiurea, ceilalți se uită
 (function stage() {
-  const st = $("stage"), slots = [["22%", "12px"], ["50%", "-36px"], ["78%", "14px"]], pool = [...BASE.slice(0, 7), ...DECK.flatMap(d => d[1])];
+  const st = $("stage"), slots = [["22%", "12px"], ["50%", "-36px"], ["78%", "14px"]], pool = [...CORE.flat(), ...DECK];
   const cast = [[0, 9, 0, 0], [1, 2, 1, 2], [3, 3, 0, 1], [2, 0, 6, 2], [4, 1, 3, 6]];
   cast.forEach((l, i) => st.append(avatar(l, "c" + i + (i ? "" : " talking"))));
   let i = 0;

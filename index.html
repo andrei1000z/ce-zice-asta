@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Ce zice ăsta? Joc de petrecere pe telefoane</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="Intrați toți de pe telefoane. Unul leagă cuvintele cu voce tare, restul scriu ce cred că e. Gratuit, în română, fără cont.">
+<meta name="description" content="Intrați toți de pe telefoane. Unul leagă cuvintele, restul scriu ce cred că e. Gratuit, în română, fără cont.">
 <meta name="theme-color" content="#ffcb3d">
 <meta property="og:title" content="Ce zice ăsta?">
 <meta property="og:description" content="Unul leagă cuvintele, restul ghicesc de pe telefon. Intră și tu.">
@@ -95,22 +95,25 @@
   </section>
 
   <section id="tell" hidden>
-    <div class="bubble"><strong id="tellword"></strong></div>
-    <p class="say">Leagă doar astea:</p>
-    <div class="hand" id="hand"></div>
-    <div class="row"><button id="mix">Alte cuvinte</button><button id="stop">Renunț</button></div>
-    <div class="feedslot" data-title="Ce scriu ei"></div>
+    <p id="secret"><span>Doar tu vezi:</span><strong id="tellword"></strong></p>
+    <div class="feedslot"></div>
+    <div class="talkrow">
+      <div class="bubble flat talkbox" id="mytalk"></div>
+      <button id="undo" aria-label="Șterge ultimul cuvânt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5"/></svg></button>
+    </div>
+    <div id="hand"></div>
+    <div class="links"><button class="link" id="stop">Renunț la cuvânt</button></div>
   </section>
 
   <section id="guess" hidden>
-    <div class="speaker"><div id="who" class="talking"></div><div><h2 id="whoname"></h2><p id="hint"></p></div></div>
+    <div class="speaker"><div id="who"></div><div><h2 id="whoname"></h2><p id="hint"></p></div></div>
+    <div class="bubble up talkbox" id="histalk" aria-live="polite"></div>
     <form id="guessform" class="row">
       <input id="guessin" aria-label="Ce crezi că e?" placeholder="Ce crezi că e?" maxlength="40" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send">
       <button class="send" aria-label="Trimite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7"/></svg></button>
     </form>
     <p id="answer" role="status"></p>
     <div class="feedslot" data-title="Ce scriu ceilalți"></div>
-    <details><summary>Ce cuvinte are voie să zică</summary><div class="hand" id="hand2"></div></details>
   </section>
 
   <section id="got" class="mid" hidden>
@@ -118,12 +121,14 @@
     <div class="bubble"><strong id="gotword"></strong></div>
     <p class="pts" id="gotpts"></p>
     <p id="gotnote"></p>
+    <div class="bubble flat talkbox" id="gottalk"></div>
     <div class="feedslot" data-title="Ce scriu ceilalți"></div>
   </section>
 
   <section id="reveal" hidden>
     <p class="kick" id="revwhy" role="status"></p>
     <div class="bubble"><strong id="revword"></strong></div>
+    <p id="revtalk"></p>
     <ol class="table" id="table"></ol>
     <button class="main" id="next">Mai departe</button>
     <p class="small" id="revnote"></p>
@@ -146,9 +151,9 @@
   <h2 tabindex="-1" autofocus>Cum se joacă</h2>
   <ol>
     <li><b>Intrați toți</b> în aceeași cameră, fiecare de pe telefonul lui.</li>
-    <li><b>Jocul alege pe cineva.</b> Doar el vede cuvântul secret și 30 de cuvinte pe care are voie să le zică.</li>
-    <li><b>Leagă cuvintele cu voce tare,</b> în orice ordine, de câte ori vrea. Fără gesturi și fără alte cuvinte.</li>
-    <li><b>Ceilalți scriu</b> ce cred că e. Greșelile nu costă nimic și le vede toată lumea.</li>
+    <li><b>Jocul alege pe cineva.</b> Doar el vede cuvântul secret și primește cuvinte cu care să-l explice.</li>
+    <li><b>Apasă pe cuvinte ca să le lege.</b> Apar pe loc la toți. Le poate zice și cu voce tare, dar fără gesturi și fără alte cuvinte.</li>
+    <li><b>Ceilalți scriu</b> ce cred că e. Greșelile nu costă nimic. Când cineva e aproape, cel care explică apasă pe răspunsul lui.</li>
     <li><b>Cine ghicește ia puncte,</b> mai multe dacă e rapid. Ia puncte și cel care explică.</li>
   </ol>
   <p class="eg"><b>Umbrelă</b>„Apă, sus, cade. Om nu vrea ud. Om ține lucru, lucru rotund, sus. Om nu ud!”</p>

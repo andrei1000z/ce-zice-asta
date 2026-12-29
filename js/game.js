@@ -1,8 +1,9 @@
 // Regulile jocului. Rulează pe telefonul gazdei; celelalte telefoane primesc doar starea publică (S).
-import { WORDS, BASE, DECK } from "./words.js";
+import { WORDS, CORE, DECK } from "./words.js";
 
 export const MAX_PLAYERS = 16, NAME = 14;
-const PICK = 17000, REVEAL = 11000, AWAY = 11000, BEAT = 2000;
+const PICK = 17000, REVEAL = 11000, AWAY = 11000, BEAT = 2000, TALK = 70;
+export const STOP = "."; // desparte propozițiile în ce s-a zis
 const LEVELS = [["usor", 1], ["mediu", 1.5], ["greu", 2]];
 
 // ---------- potrivirea cuvintelor ----------
@@ -51,19 +52,27 @@ export function clash(a, b) {
   while (i < a.length && a[i] === b[i]) i++;
   return i >= Math.min(4, a.length, b.length) || (a.length > 2 && b.includes(a)) || (b.length > 2 && a.includes(b));
 }
+// Ultima propoziție poate fi goală: abia începe
+export const phrases = talk => talk.reduce((all, w) => { if (w === STOP) all.push([]); else all.at(-1).push(w); return all; }, [[]]);
 export const shuffle = (list, rnd = Math.random) => {
   const a = [...list];
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 };
-export const deal = (accepted, rnd) => [BASE, ...DECK.map(([n, words]) =>
-  shuffle(words.filter(w => !accepted.some(a => clash(w, a))), rnd).slice(0, n))];
+const OWN = 8, MORE = 8, core = new Set(CORE.flat());
+const common = (word, have, n, rnd) => shuffle(DECK.filter(w => !have.includes(w) && !word.a.some(a => clash(w, a))), rnd).slice(0, n);
+// Întâi toate indiciile secretului (completate doar dacă sunt prea puține), apoi baza
+export function deal(word, rnd) {
+  const own = shuffle([...new Set(word.c)].filter(w => !core.has(w) && !word.a.some(a => clash(w, a))), rnd);
+  return [[...own, ...common(word, own, Math.max(0, OWN - own.length), rnd)],
+    ...CORE.map(row => row.filter(w => norm(w).length < 4 || !word.a.some(a => norm(a).includes(norm(w)))))];
+}
 
 // ---------- starea ----------
 export const fresh = id => ({
   e: 1, v: 0, t: 0, host: id, ph: "lobby", opt: { rounds: 2, time: 90, level: "mix" },
   pl: [], ord: [], r: 0, turn: 0, who: "", end: 0, dur: 0,
-  got: [], feed: [], fn: 0, hand: [], mix: 0, mult: 1, hint: "", word: "", why: "", gain: {}, best: {}
+  got: [], feed: [], fn: 0, mix: 0, talk: [], tn: 0, mult: 1, hint: "", word: "", why: "", gain: {}, best: {}
 });
 // Care stare e mai nouă, chiar dacă două telefoane se cred gazdă
 export const newer = (a, b) => a.e !== b.e ? a.e > b.e : a.host !== b.host ? a.host < b.host : a.v > b.v;
@@ -111,7 +120,13 @@ export class Host {
     if (m.t === "g") return this.guess(m, p);
     if (m.turn !== S.turn || p.id !== S.who) return;
     if (m.t === "pick" && S.ph === "pick") this.choose(m.i);
-    if (m.t === "mix" && S.ph === "play" && S.mix) { S.mix = 0; S.hand = deal(this.X.word.a, this.rnd); this.touch(); }
+    if (m.t === "say" && S.ph === "play") this.talk(m);
+    if (m.t === "more" && S.ph === "play" && S.mix) {
+      const { X } = this, own = X.hand[0];
+      S.mix = 0; own.push(...common(X.word, own, MORE, this.rnd));
+      this.secret(p.id); this.touch();
+    }
+    if (m.t === "hot" && S.ph === "play") { const f = S.feed.find(f => f.n === m.n && f.x); if (f) { f.h = f.h ? 0 : 1; this.touch(); } }
     if (m.t === "stop" && S.ph === "play") this.endTurn("renunt");
   }
   hello(m) {
@@ -168,7 +183,7 @@ export class Host {
   secret(id) {
     const { S, X } = this;
     if (S.ph === "pick" && id === S.who) this.send(id, { t: "opts", turn: S.turn, o: X.opts.map(o => ({ w: o.w, l: o.l, m: o.m })) });
-    if (S.ph === "play" && (id === S.who || S.got.some(g => g.id === id))) this.send(id, { t: "word", turn: S.turn, w: X.word.w });
+    if (S.ph === "play" && (id === S.who || S.got.some(g => g.id === id))) this.send(id, { t: "word", turn: S.turn, w: X.word.w, ...id === S.who && { hand: X.hand } });
   }
 
   // ---------- comenzile gazdei ----------
@@ -191,7 +206,7 @@ export class Host {
   again() {
     const { S } = this;
     S.pl = S.pl.filter(p => p.on); S.pl.forEach(p => { p.s = 0; });
-    Object.assign(S, { ph: "lobby", r: 0, ord: [], who: "", got: [], feed: [], hand: [], word: "", hint: "", gain: {}, end: 0 });
+    Object.assign(S, { ph: "lobby", r: 0, ord: [], who: "", got: [], feed: [], talk: [], tn: 0, word: "", hint: "", gain: {}, end: 0 });
     this.touch();
   }
 
@@ -208,8 +223,8 @@ export class Host {
       return this.nextTurn();
     }
     const now = this.now();
-    Object.assign(S, { ph: "pick", turn: S.turn + 1, who: id, got: [], feed: [], hand: [], mix: 0, mult: 1, hint: "", word: "", why: "", gain: {}, dur: PICK, end: now + PICK });
-    X.word = null;
+    Object.assign(S, { ph: "pick", turn: S.turn + 1, who: id, got: [], feed: [], talk: [], tn: 0, mix: 0, mult: 1, hint: "", word: "", why: "", gain: {}, dur: PICK, end: now + PICK });
+    X.word = null; X.hand = [];
     const mix = S.opt.level === "mix";
     X.opts = mix ? LEVELS.map(([l, m]) => this.draw(l, m, [])) : [];
     while (X.opts.length < 3) X.opts.push(this.draw(S.opt.level, 1, X.opts));
@@ -217,17 +232,29 @@ export class Host {
     this.touch();
   }
   draw(level, m, not) {
-    const { X } = this, free = () => WORDS[level].filter(w => !X.used.includes(w[0]) && !not.some(o => o.w === w[0]));
+    const { X } = this, free = () => WORDS[level].filter(w => !X.used.includes(w.a[0]) && !not.some(o => o.w === w.a[0]));
     let pool = free();
-    if (!pool.length) { const all = new Set(WORDS[level].map(w => w[0])); X.used = X.used.filter(w => !all.has(w)); pool = free(); }
-    const a = pool[Math.floor(this.rnd() * pool.length)];
-    return { w: a[0], a, l: level, m };
+    if (!pool.length) { const all = new Set(WORDS[level].map(w => w.a[0])); X.used = X.used.filter(w => !all.has(w)); pool = free(); }
+    const { a, c } = pool[Math.floor(this.rnd() * pool.length)];
+    return { w: a[0], a, c, l: level, m };
   }
   choose(i) {
     const { S, X } = this, o = X.opts[i | 0] || X.opts[0], now = this.now();
-    X.word = o; X.used.push(o.w); X.start = now;
-    Object.assign(S, { ph: "play", mult: o.m, mix: 1, hand: deal(o.a, this.rnd), dur: S.opt.time * 1000, end: now + S.opt.time * 1000 });
+    X.word = o; X.used.push(o.w); X.start = now; X.hand = deal(o, this.rnd);
+    const letters = [...o.w].flatMap((c, i) => /[\s-]/.test(c) ? [] : [i]);
+    X.show = [letters[0], ...shuffle(letters.slice(1), this.rnd)];
+    Object.assign(S, { ph: "play", mult: o.m, mix: 1, hint: this.hint(1), dur: S.opt.time * 1000, end: now + S.opt.time * 1000 });
     this.secret(S.who);
+    this.touch();
+  }
+  // Cine vorbește trimite de fiecare dată tot ce a legat până acum, ca un mesaj pierdut să nu strice nimic.
+  // Trec doar cuvintele pe care le-a primit.
+  talk(m) {
+    const { S, X } = this, n = m.n | 0;
+    if (n <= S.tn || !Array.isArray(m.x)) return;
+    const allowed = new Set([STOP, ...(X.hand || []).flat(), ...S.talk]);
+    S.talk = m.x.filter(w => allowed.has(w)).slice(-TALK);
+    S.tn = n;
     this.touch();
   }
   guess(m, p) {
@@ -245,6 +272,12 @@ export class Host {
     if (last.length > 8) last.shift();
     this.send(p.id, reply);
     this.touch();
+  }
+  // Numărul de litere se vede de la început; apoi apar, pe rând, cel mult trei litere (niciodată peste jumătate)
+  hint(left) {
+    const { X } = this, n = Math.min(left > .6 ? 0 : left > .35 ? 1 : left > .15 ? 2 : 3, Math.floor(X.show.length / 2));
+    const shown = X.show.slice(0, n);
+    return [...X.word.w].map((c, i) => /[\s-]/.test(c) || shown.includes(i) ? c : "_").join("");
   }
   say(item) { this.S.feed.push({ ...item, n: ++this.S.fn }); this.S.feed = this.S.feed.slice(-14); }
   hit(p, reply) {
@@ -264,7 +297,7 @@ export class Host {
     const { S, X } = this, w = X.word.w, first = S.got[0], n = Math.max(this.guessers().length, S.got.length);
     if (first && (!S.best.fast || first.ms < S.best.fast.ms)) S.best.fast = { id: first.id, ms: first.ms, w };
     const told = S.gain[S.who] || 0;
-    if (told && (!S.best.told || told > S.best.told.p)) S.best.told = { id: S.who, p: told, w, k: S.got.length, n };
+    if (told && (!S.best.told || told > S.best.told.p)) S.best.told = { id: S.who, p: told, w, k: S.got.length, n, x: phrases(S.talk).filter(p => p.length).at(-1)?.join(" ") || "" };
     Object.assign(S, { ph: "reveal", word: w, why, hint: "", dur: REVEAL, end: this.now() + REVEAL });
     this.touch();
   }
@@ -287,8 +320,7 @@ export class Host {
       if (this.p(S.who)?.on) this.choose(Math.floor(this.rnd() * 3)); else this.nextTurn();
     } else if (S.ph === "pick" && !this.p(S.who)) this.nextTurn();
     else if (S.ph === "play") {
-      const left = (S.end - now) / S.dur, w = X.word.w;
-      const hint = left > .5 ? "" : [...w].map((c, i) => /[\s-]/.test(c) ? c : left <= .25 && i === 0 ? c : "_").join("");
+      const hint = this.hint((S.end - now) / S.dur);
       const g = this.guessers();
       if (now >= S.end) this.endTurn("timp");
       else if (g.length && g.every(q => S.got.some(x => x.id === q.id))) this.endTurn("toti");
