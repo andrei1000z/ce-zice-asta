@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ro" data-bg="sun">
+<head>
+<meta charset="utf-8">
+<title>Ce zice ăsta? Joc de petrecere pe telefoane</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Intrați toți de pe telefoane. Unul leagă cuvintele cu voce tare, restul scriu ce cred că e. Gratuit, în română, fără cont.">
+<meta name="theme-color" content="#ffcb3d">
+<meta property="og:title" content="Ce zice ăsta?">
+<meta property="og:description" content="Unul leagă cuvintele, restul ghicesc de pe telefon. Intră și tu.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://andrei1000z.github.io/ce-zice-asta/">
+<meta property="og:image" content="https://andrei1000z.github.io/ce-zice-asta/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/paytone.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="js/game.js">
+<link rel="modulepreload" href="js/words.js">
+<link rel="modulepreload" href="js/net.js">
+<link rel="modulepreload" href="js/faces.js">
+</head>
+<body>
+<header id="top" hidden>
+  <b id="clock"></b>
+  <div id="track"><i></i></div>
+  <span id="tag"></span>
+  <button id="exit" aria-label="Ieși din cameră"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</header>
+
+<main>
+  <section id="home">
+    <div id="stage" aria-hidden="true"></div>
+    <div class="col">
+      <h1 id="title">Ce zice ăsta?</h1>
+      <p class="lead" id="lead">Unul leagă cuvintele, restul ghicesc de pe telefon.</p>
+      <form id="enter" novalidate>
+        <label for="name">Cum te cheamă?</label>
+        <div class="row">
+          <button type="button" class="look" id="mylook" aria-label="Schimbă personajul"></button>
+          <input id="name" maxlength="14" autocomplete="given-name" autocapitalize="words" spellcheck="false" enterkeyhint="go">
+        </div>
+        <button class="main" id="make">Fă o cameră</button>
+        <div class="row" id="codebox">
+          <label for="code">Ai un cod?</label>
+          <input id="code" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000" enterkeyhint="go">
+          <button type="button" id="join">Intră</button>
+        </div>
+      </form>
+      <div class="links"><button class="link" id="rules">Cum se joacă</button><button class="link" id="other" hidden>Altă cameră</button></div>
+    </div>
+  </section>
+
+  <section id="wait" class="mid" hidden>
+    <div class="big talking" id="waitface"></div>
+    <h2 id="waittitle">Te bag în cameră…</h2>
+    <p id="waitnote"></p>
+    <button class="link" id="back">Înapoi</button>
+  </section>
+
+  <section id="lobby" hidden>
+    <div class="invite">
+      <div id="qr"></div>
+      <div>
+        <p>Scanați codul sau intrați pe<br><b id="addr"></b></p>
+        <strong id="roomcode"></strong>
+        <button id="share">Trimite linkul</button>
+      </div>
+    </div>
+    <div class="who">
+      <h2 id="count"></h2>
+      <ul id="players"></ul>
+      <p class="small" id="tip">Apasă pe personajul tău ca să-l schimbi.</p>
+    </div>
+    <div class="set">
+      <button class="main" id="start">Începem</button>
+      <p class="small" id="lobbynote"></p>
+      <form id="opts">
+        <fieldset><legend>Runde</legend><div class="seg" data-key="rounds" data-options="1:1,2:2,3:3"></div></fieldset>
+        <fieldset><legend>Timp de ghicit</legend><div class="seg" data-key="time" data-options="60:1 min,90:1:30,120:2 min"></div></fieldset>
+        <fieldset><legend>Cuvinte</legend><div class="seg" data-key="level" data-options="usor:Ușoare,mediu:Medii,greu:Grele,mix:Amestec"></div></fieldset>
+      </form>
+    </div>
+  </section>
+
+  <section id="pick" class="mid" hidden>
+    <p class="kick" id="pickkick"></p>
+    <div class="big" id="spin"></div>
+    <h2 id="pickname"></h2>
+    <p id="picknote"></p>
+    <div id="choices"></div>
+  </section>
+
+  <section id="tell" hidden>
+    <div class="bubble"><strong id="tellword"></strong></div>
+    <p class="say">Leagă doar astea:</p>
+    <div class="hand" id="hand"></div>
+    <div class="row"><button id="mix">Alte cuvinte</button><button id="stop">Renunț</button></div>
+    <div class="feedslot" data-title="Ce scriu ei"></div>
+  </section>
+
+  <section id="guess" hidden>
+    <div class="speaker"><div id="who" class="talking"></div><div><h2 id="whoname"></h2><p id="hint"></p></div></div>
+    <form id="guessform" class="row">
+      <input id="guessin" aria-label="Ce crezi că e?" placeholder="Ce crezi că e?" maxlength="40" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send">
+      <button class="send" aria-label="Trimite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7"/></svg></button>
+    </form>
+    <p id="answer" role="status"></p>
+    <div class="feedslot" data-title="Ce scriu ceilalți"></div>
+    <details><summary>Ce cuvinte are voie să zică</summary><div class="hand" id="hand2"></div></details>
+  </section>
+
+  <section id="got" class="mid" hidden>
+    <h2>Ai ghicit!</h2>
+    <div class="bubble"><strong id="gotword"></strong></div>
+    <p class="pts" id="gotpts"></p>
+    <p id="gotnote"></p>
+    <div class="feedslot" data-title="Ce scriu ceilalți"></div>
+  </section>
+
+  <section id="reveal" hidden>
+    <p class="kick" id="revwhy" role="status"></p>
+    <div class="bubble"><strong id="revword"></strong></div>
+    <ol class="table" id="table"></ol>
+    <button class="main" id="next">Mai departe</button>
+    <p class="small" id="revnote"></p>
+  </section>
+
+  <section id="final" hidden>
+    <h2 id="winner" role="status"></h2>
+    <div id="podium"></div>
+    <ol class="table" id="rest"></ol>
+    <div id="awards"></div>
+    <button class="main" id="again">Încă un meci</button>
+    <p class="small" id="finalnote"></p>
+  </section>
+</main>
+
+<div id="net" role="status" hidden><span></span><button hidden>Preiau eu jocul</button></div>
+<div id="toast" role="status" hidden></div>
+
+<dialog id="help">
+  <h2 tabindex="-1" autofocus>Cum se joacă</h2>
+  <ol>
+    <li><b>Intrați toți</b> în aceeași cameră, fiecare de pe telefonul lui.</li>
+    <li><b>Jocul alege pe cineva.</b> Doar el vede cuvântul secret și 30 de cuvinte pe care are voie să le zică.</li>
+    <li><b>Leagă cuvintele cu voce tare,</b> în orice ordine, de câte ori vrea. Fără gesturi și fără alte cuvinte.</li>
+    <li><b>Ceilalți scriu</b> ce cred că e. Greșelile nu costă nimic și le vede toată lumea.</li>
+    <li><b>Cine ghicește ia puncte,</b> mai multe dacă e rapid. Ia puncte și cel care explică.</li>
+  </ol>
+  <p class="eg"><b>Umbrelă</b>„Apă, sus, cade. Om nu vrea ud. Om ține lucru, lucru rotund, sus. Om nu ud!”</p>
+  <button class="main">Am înțeles</button>
+</dialog>
+<dialog id="quit">
+  <h2 tabindex="-1" autofocus>Ieși din cameră?</h2>
+  <p id="quitnote">Dacă revii cu același nume, îți găsești punctele.</p>
+  <button class="main" id="stay">Rămân</button>
+  <button class="link" id="leave">Ies</button>
+</dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
